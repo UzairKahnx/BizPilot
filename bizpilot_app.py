@@ -18,6 +18,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 # Optional heavy imports (graceful degradation if a dependency is missing).
 # Install all at once with: pip install -r requirements.txt
+_IMPORT_ERROR = ""
 try:
     import numpy as np
     import pandas as pd
@@ -26,9 +27,20 @@ try:
     from pydantic import BaseModel, Field
     _PANDAS_STACK_AVAILABLE = True
 except Exception as _e:  # pragma: no cover
-    np = pd = px = go = BaseModel = Field = None  # type: ignore
+    np = pd = px = go = None  # type: ignore
     _PANDAS_STACK_AVAILABLE = False
     _IMPORT_ERROR = str(_e)
+    try:
+        from pydantic import BaseModel, Field
+    except Exception:  # pragma: no cover
+        BaseModel = object  # type: ignore
+
+        def Field(*args, **kwargs):  # type: ignore
+            if "default" in kwargs:
+                return kwargs["default"]
+            if "default_factory" in kwargs and callable(kwargs["default_factory"]):
+                return kwargs["default_factory"]()
+            return None
 
 try:
     import streamlit as st
@@ -101,15 +113,15 @@ def money(x: float) -> str:
 # Schemas (Pydantic)
 # ---------------------------------------------------------------------------
 class Evidence(BaseModel):
-    module: str
+    module: str = ""
     source_rows: List[Dict[str, Any]] = Field(default_factory=list)
     formula: str = ""
 
 
 class ActionItem(BaseModel):
-    rank: int
-    title: str
-    plain_language: str
+    rank: int = 1
+    title: str = ""
+    plain_language: str = ""
     money_impact: float = 0.0
     urgency: str = "Watch"
     why: str = ""
@@ -118,15 +130,15 @@ class ActionItem(BaseModel):
 
 
 class Finding(BaseModel):
-    module: str
-    title: str
+    module: str = ""
+    title: str = ""
     severity: str = "Watch"
     money_impact: float = 0.0
     evidence: Evidence = Field(default_factory=Evidence)
 
 
 class ReviewNote(BaseModel):
-    step: str
+    step: str = ""
     decision: str = "accepted"
     reason: str = ""
 
@@ -188,8 +200,8 @@ def clean_columns(df: pd.DataFrame) -> pd.DataFrame:
 
 def validate_file(df: pd.DataFrame, name: str, required: bool = True) -> Dict[str, Any]:
     report = {
-        "file": name, "required": required, "rows": int(len(df)),
-        "columns": list(df.columns), "status": "ok",
+        "file": name, "required": required, "rows": int(len(df)) if df is not None else 0,
+        "columns": list(df.columns) if df is not None else [], "status": "ok",
         "warnings": [], "errors": [],
     }
     if required and df is None:
@@ -208,7 +220,6 @@ def validate_file(df: pd.DataFrame, name: str, required: bool = True) -> Dict[st
         report["status"] = "error"
         report["errors"].append(f"Missing columns: {missing}.")
         return report
-    # row-level missing values
     for c in df.columns:
         null_idx = df.index[df[c].isna()].tolist()
         if null_idx:
@@ -247,8 +258,8 @@ CFG = CONFIG
 
 
 def _df_product_rows(df: pd.DataFrame, product: str) -> pd.DataFrame:
-    if "product" not in df.columns:
-        return df.iloc[0:0]
+    if df is None or "product" not in df.columns:
+        return pd.DataFrame()
     return df[df["product"] == product].copy()
 
 
@@ -311,7 +322,8 @@ def true_margin_per_product(sales: pd.DataFrame, product: str, fees_percent: flo
     if sal.empty:
         return {"product": product, "margin_per_unit": None, "source_rows": [], "formula": "n/a"}
     row = sal.iloc[0].to_dict()
-    price = float(row["unit_price"]); cost = float(row["unit_cost"])
+    price = float(row["unit_price"])
+    cost = float(row["unit_cost"])
     margin = price - cost - (price * fees_percent) - (shipping_per_order / max(1, float(row["quantity"])))
     neg = margin < 0
     return {"product": product, "unit_price": price, "unit_cost": cost, "fees_percent": fees_percent,
@@ -325,13 +337,13 @@ def cash_runway(profile: Dict[str, Any], sales: pd.DataFrame,
     """current_cash projected forward using average daily net cash change vs upcoming_bills."""
     cash = float(profile.get("current_cash", 0))
     bills = float(profile.get("upcoming_bills", 0))
-    rev = float(sales["quantity"].mul(sales["unit_price"]).sum()) if len(sales) else 0.0
-    if len(sales):
+    rev = float(sales["quantity"].mul(sales["unit_price"]).sum()) if sales is not None and len(sales) else 0.0
+    if sales is not None and len(sales):
         days_span = max(1, (pd.to_datetime(sales["date"]).max()
                             - pd.to_datetime(sales["date"]).min()).days + 1)
     else:
         days_span = 90
-    exp = float(expenses["amount"].sum()) if len(expenses) else 0.0
+    exp = float(expenses["amount"].sum()) if expenses is not None and len(expenses) else 0.0
     daily_net = (rev - exp) / days_span
     runway_days = float("inf") if daily_net >= 0 else cash / max(-daily_net, 1e-9)
     proj = cash + daily_net * 14
@@ -383,7 +395,9 @@ def price_gap_check(competitors: pd.DataFrame, our_price_map: Dict[str, float]) 
     if competitors is None or len(competitors) == 0:
         return gaps
     for _, r in competitors.iterrows():
-        prod = r["product"]; comp_price = float(r["price"]); our_price = our_price_map.get(prod)
+        prod = r["product"]
+        comp_price = float(r["price"])
+        our_price = our_price_map.get(prod)
         if our_price is None:
             continue
         gap = (our_price - comp_price) / comp_price if comp_price else 0.0
@@ -534,6 +548,8 @@ def register_tools(data: Dict[str, pd.DataFrame], profile: Dict[str, Any]) -> Di
         "market": [price_gap_check_tool],
     }
     return tools
+
+
 # ---------------------------------------------------------------------------
 # Agents (manager + five workers)
 # ---------------------------------------------------------------------------
@@ -586,11 +602,6 @@ def build_agents(tools: Dict[str, List], manager_llm: Optional[LLM],
 # ---------------------------------------------------------------------------
 def build_tasks(agents: Dict[str, Agent], data: Dict[str, pd.DataFrame],
                 profile: Dict[str, Any]) -> List[Task]:
-    sales_df = data.get("sales"); inv_df = data.get("inventory")
-    exp_df = data.get("expenses"); rev_df = data.get("reviews")
-    comp_df = data.get("competitors")
-    products = [r["product"] for _, r in inv_df.iterrows()] if inv_df is not None and len(inv_df) else []
-
     if not CREWAI_AVAILABLE or Task is None:
         return []
 
@@ -635,9 +646,11 @@ REJECTION_LOG: List[Dict[str, Any]] = []
 
 def _deterministic_brief(data: Dict[str, pd.DataFrame], profile: Dict[str, Any]) -> OwnerBrief:
     """Build an OwnerBrief using only deterministic tools (no LLM). Demo mode."""
-    sales_df = data.get("sales"); inv_df = data.get("inventory")
-    exp_df = data.get("expenses"); rev_df = data.get("reviews")
-    comp_df = data.get("competitors")
+    sales_df = data.get("sales") if data else None
+    inv_df = data.get("inventory") if data else None
+    exp_df = data.get("expenses") if data else None
+    rev_df = data.get("reviews") if data else None
+    comp_df = data.get("competitors") if data else None
     fees = float(profile.get("fees_percent", CFG["fees_percent"]))
     ship = float(profile.get("shipping_cost_per_order", CFG["shipping_cost_per_order"]))
     findings: List[Finding] = []
@@ -646,7 +659,6 @@ def _deterministic_brief(data: Dict[str, pd.DataFrame], profile: Dict[str, Any])
 
     products = [r["product"] for _, r in inv_df.iterrows()] if inv_df is not None and len(inv_df) else []
 
-    # ---- Inventory: stock-out risk ----
     stockout_risk = []
     for p in products:
         dos = days_of_stock(inv_df, sales_df, p)
@@ -677,7 +689,6 @@ def _deterministic_brief(data: Dict[str, pd.DataFrame], profile: Dict[str, Any])
         notes.append(ReviewNote(step="Inventory review", decision="accepted",
                                 reason="Stock-out findings backed by days_of_stock tool."))
 
-    # ---- Inventory: overstock ----
     overstock_items = []
     for p in products:
         ov = overstock_check(inv_df, sales_df, p)
@@ -705,7 +716,6 @@ def _deterministic_brief(data: Dict[str, pd.DataFrame], profile: Dict[str, Any])
         notes.append(ReviewNote(step="Inventory review", decision="accepted",
                                 reason="Overstock findings backed by overstock_check tool."))
 
-    # ---- Cash: negative margin ----
     for p in products:
         m = true_margin_per_product(sales_df, p, fees, ship)
         if m["negative_margin"]:
@@ -724,7 +734,6 @@ def _deterministic_brief(data: Dict[str, pd.DataFrame], profile: Dict[str, Any])
                                                         formula="true margin"),
                                       owner_next_step=f"Raise {p} price so margin > 0."))
 
-    # ---- Cash: shortfall ----
     cr = cash_runway(profile, sales_df, exp_df)
     if cr["cash_shortfall"]:
         impact = money_impact("cash_shortfall", shortfall=cr["shortfall_14d"])
@@ -742,10 +751,9 @@ def _deterministic_brief(data: Dict[str, pd.DataFrame], profile: Dict[str, Any])
         notes.append(ReviewNote(step="Cash review", decision="accepted",
                                 reason="No cash shortfall projected."))
 
-    # ---- Voice: complaint theme ----
     rt = review_theme_counter(rev_df)
     if rt["top_theme"] and rt["percent"].get(rt["top_theme"], 0) >= 15:
-        weekly_rev = float(sales_df["quantity"].mul(sales_df["unit_price"]).sum() / 13) if len(sales_df) else 0.0
+        weekly_rev = float(sales_df["quantity"].mul(sales_df["unit_price"]).sum() / 13) if sales_df is not None and len(sales_df) else 0.0
         impact = money_impact("complaint_theme",
                               pct_complaints=rt["percent"][rt["top_theme"]],
                               weekly_revenue=weekly_rev)
@@ -765,7 +773,6 @@ def _deterministic_brief(data: Dict[str, pd.DataFrame], profile: Dict[str, Any])
         notes.append(ReviewNote(step="Voice review", decision="accepted",
                                 reason="No dominant complaint theme."))
 
-    # ---- Market: competitor price drop ----
     our_price_map = {}
     if sales_df is not None and len(sales_df) and "unit_price" in sales_df.columns:
         our_price_map = sales_df.groupby("product")["unit_price"].first().to_dict()
@@ -787,7 +794,6 @@ def _deterministic_brief(data: Dict[str, pd.DataFrame], profile: Dict[str, Any])
                                                         formula="price gap"),
                                       owner_next_step="Match or differentiate on value."))
 
-    # ---- Rank actions by money impact desc, keep top 3 ----
     actions.sort(key=lambda a: -a.money_impact)
     for i, a in enumerate(actions[:CFG["max_top_actions"]], 1):
         a.rank = i
@@ -796,7 +802,6 @@ def _deterministic_brief(data: Dict[str, pd.DataFrame], profile: Dict[str, Any])
     notes.append(ReviewNote(step="Manager review", decision="accepted",
                             reason="All actions carry evidence and a next step."))
 
-    # ---- Health score (pandas-calculated) ----
     comps = {
         "cash_health": min(100, (cr["runway_days"] or 30) / 60 * 100),
         "stock_health": max(0, 100 - len(stockout_risk) * 25 - len(overstock_items) * 10),
@@ -850,7 +855,7 @@ def run_bizpilot(data: Dict[str, pd.DataFrame], profile: Dict[str, Any],
                 tasks=tasks, process=Process.hierarchical,
                 manager_agent=agents["business_lead"], planning=True, verbose=True)
             result = crew.kickoff()
-            brief = _parse_crew_result(result, profile)
+            brief = _parse_crew_result(result, profile, data=data)
             if progress_cb:
                 progress_cb("Brief ready.")
             return brief
@@ -861,7 +866,8 @@ def run_bizpilot(data: Dict[str, pd.DataFrame], profile: Dict[str, Any],
     return _deterministic_brief(data, profile)
 
 
-def _parse_crew_result(result: Any, profile: Dict[str, Any]) -> OwnerBrief:
+def _parse_crew_result(result: Any, profile: Dict[str, Any],
+                       data: Optional[Dict[str, pd.DataFrame]] = None) -> OwnerBrief:
     """Best-effort parse of crew output into OwnerBrief; deterministic fallback."""
     text = str(result)
     m = re.search(r"\{.*\}", text, flags=re.S)
@@ -870,17 +876,12 @@ def _parse_crew_result(result: Any, profile: Dict[str, Any]) -> OwnerBrief:
             return OwnerBrief(**json.loads(m.group(0)))
         except Exception:
             pass
-    return _deterministic_brief({}, profile)
-# ===========================================================================
-# Streamlit UI (appended to bizpilot_app.py)
-# ===========================================================================
-import streamlit as st  # noqa: E402  (defined after imports above)
+    return _deterministic_brief(data or {}, profile)
 
-# ---------------------------------------------------------------------------
-# Sample data generator (self-contained so `streamlit run` works standalone)
-# ---------------------------------------------------------------------------
-from datetime import date, timedelta  # noqa: E402
 
+# ===========================================================================
+# Streamlit UI
+# ===========================================================================
 _SAMPLE_PRODUCTS = [
     {"sku": "LINEN-001", "name": "Linen Shirt", "cost": 12.00, "price": 38.00},
     {"sku": "RAIN-002", "name": "Rain Jacket", "cost": 22.00, "price": 19.00},
@@ -913,7 +914,8 @@ def make_sample_business() -> Tuple[Dict[str, pd.DataFrame], Dict[str, Any]]:
     sales = pd.DataFrame(sales_rows)
     inv_rows = []
     for p in _SAMPLE_PRODUCTS:
-        sku = p["sku"]; name = p["name"]
+        sku = p["sku"]
+        name = p["name"]
         daily = sales[sales["product"] == name]["quantity"].mean() if len(sales) else 4.0
         lead = {"LINEN-001": 4, "RAIN-002": 7, "DENIM-003": 5, "TEE-004": 3,
                 "WOOL-005": 10, "HAT-006": 3}[sku]
@@ -923,7 +925,6 @@ def make_sample_business() -> Tuple[Dict[str, pd.DataFrame], Dict[str, Any]]:
                          "lead_time_days": lead,
                          "reorder_qty": int(daily * (lead + 2))})
     inventory = pd.DataFrame(inv_rows)
-    base = date.today() - timedelta(days=days - 1)
     exp_rows = []
     for i in range(days):
         d = base + timedelta(days=i)
@@ -1009,18 +1010,17 @@ st.markdown(_CUSTOM_CSS, unsafe_allow_html=True)
 # ---------------------------------------------------------------------------
 # Session state defaults
 # ---------------------------------------------------------------------------
-if "brief" not in st.session_state:
-    st.session_state["brief"] = None
-if "data" not in st.session_state:
-    st.session_state["data"] = None
-if "profile" not in st.session_state:
-    st.session_state["profile"] = None
-if "validation" not in st.session_state:
-    st.session_state["validation"] = None
-if "run_details" not in st.session_state:
-    st.session_state["run_details"] = None
-if "data_quality" not in st.session_state:
-    st.session_state["data_quality"] = None
+for _k, _v in [
+    ("brief", None),
+    ("data", None),
+    ("profile", None),
+    ("validation", None),
+    ("run_details", None),
+    ("data_quality", None),
+]:
+    if _k not in st.session_state:
+        st.session_state[_k] = _v
+
 
 # ---------------------------------------------------------------------------
 # Cached data loader (keyed by file hash)
@@ -1036,7 +1036,6 @@ def load_table(file_bytes: bytes, name: str) -> pd.DataFrame:
     for c in df.columns:
         if "date" in c:
             df[c] = pd.to_datetime(df[c], errors="coerce").dt.strftime("%Y-%m-%d")
-    # efficient dtypes
     for c in df.columns:
         if df[c].dtype == object and df[c].nunique() / max(len(df), 1) < 0.5:
             df[c] = df[c].astype("category")
@@ -1057,16 +1056,11 @@ st.sidebar.title("📈 BizPilot")
 st.sidebar.caption("AI Chief of Staff — Know what to do today.")
 
 st.sidebar.subheader("Data upload")
-sales_file = st.sidebar.file_uploader("Sales (CSV/XLSX)", type=["csv", "xlsx"],
-                                      key="up_sales")
-inv_file = st.sidebar.file_uploader("Inventory (CSV/XLSX)", type=["csv", "xlsx"],
-                                    key="up_inv")
-exp_file = st.sidebar.file_uploader("Expenses (CSV/XLSX, optional)", type=["csv", "xlsx"],
-                                    key="up_exp")
-rev_file = st.sidebar.file_uploader("Reviews (CSV/XLSX, optional)", type=["csv", "xlsx"],
-                                    key="up_rev")
-comp_file = st.sidebar.file_uploader("Competitors (CSV/XLSX, optional)", type=["csv", "xlsx"],
-                                     key="up_comp")
+sales_file = st.sidebar.file_uploader("Sales (CSV/XLSX)", type=["csv", "xlsx"], key="up_sales")
+inv_file = st.sidebar.file_uploader("Inventory (CSV/XLSX)", type=["csv", "xlsx"], key="up_inv")
+exp_file = st.sidebar.file_uploader("Expenses (CSV/XLSX, optional)", type=["csv", "xlsx"], key="up_exp")
+rev_file = st.sidebar.file_uploader("Reviews (CSV/XLSX, optional)", type=["csv", "xlsx"], key="up_rev")
+comp_file = st.sidebar.file_uploader("Competitors (CSV/XLSX, optional)", type=["csv", "xlsx"], key="up_comp")
 
 st.sidebar.subheader("Business profile")
 prof_name = st.sidebar.text_input("Business name", "Urban Threads", key="prof_name")
@@ -1081,6 +1075,7 @@ run_btn = st.sidebar.button("Run analysis", type="primary", key="btn_run")
 
 st.sidebar.divider()
 st.sidebar.caption("Templates: download CSVs for each file above (sample headers).")
+
 
 # ---------------------------------------------------------------------------
 # Build data bundle from uploads
@@ -1142,10 +1137,13 @@ def brief_to_pdf(brief: OwnerBrief, path: str = "/tmp/bizpilot_brief.pdf") -> st
     y = 235 * mm
     for line in [f"Health: {brief.health_score.score}/100 {brief.health_score.band}",
                  f"Money at risk: {money(brief.money_at_risk)} | Recoverable: {money(brief.money_recoverable)} | Runway: {brief.cash_runway_days} days", ""]:
-        c.drawString(20 * mm, y, line); y -= 7 * mm
-    c.drawString(20 * mm, y, "Top actions:"); y -= 7 * mm
+        c.drawString(20 * mm, y, line)
+        y -= 7 * mm
+    c.drawString(20 * mm, y, "Top actions:")
+    y -= 7 * mm
     for a in brief.top_actions:
-        c.drawString(20 * mm, y, f"{a.rank}. {a.title} — {a.plain_language} ({money(a.money_impact)})"); y -= 6 * mm
+        c.drawString(20 * mm, y, f"{a.rank}. {a.title} — {a.plain_language} ({money(a.money_impact)})")
+        y -= 6 * mm
     y -= 4 * mm
     c.drawString(20 * mm, y, brief.disclaimer)
     c.save()
@@ -1225,7 +1223,6 @@ validation = st.session_state["validation"]
 tab_overview, tab_actions, tab_sales, tab_inventory, tab_cash, tab_customers, tab_market, tab_whatif, tab_export = st.tabs(
     ["Overview", "Actions", "Sales", "Inventory", "Cash", "Customers", "Market", "What-if", "Export"])
 
-# ============================ Overview ============================
 with tab_overview:
     st.subheader("Overview")
     if brief is None:
@@ -1271,7 +1268,6 @@ with tab_overview:
                 'Uploaded data stays on your machine; only compact summaries are sent to the LLM provider.</div>',
                 unsafe_allow_html=True)
 
-# ============================ Actions ============================
 with tab_actions:
     st.subheader("Actions — all findings ranked by money impact")
     if brief is None:
@@ -1295,7 +1291,6 @@ with tab_actions:
         for n in brief.review_notes:
             st.write(f"• {n.step}: {n.decision} — {n.reason}")
 
-# ============================ Sales ============================
 with tab_sales:
     st.subheader("Sales")
     if data is None or "sales" not in data or len(data["sales"]) == 0:
@@ -1316,7 +1311,6 @@ with tab_sales:
         else:
             st.caption("No significant anomalies detected.")
 
-# ============================ Inventory ============================
 with tab_inventory:
     st.subheader("Inventory")
     if data is None or "inventory" not in data or len(data["inventory"]) == 0:
@@ -1341,18 +1335,16 @@ with tab_inventory:
         else:
             st.dataframe(inv)
 
-# ============================ Cash ============================
 with tab_cash:
     st.subheader("Cash flow")
     if brief is None:
         st.info("Run the analysis first.")
     else:
-        cr = brief.run_metrics  # placeholder; real cash data from brief
         st.write(f"**Current cash:** {money(profile.get('current_cash', 0)) if profile else 'n/a'}")
         st.write(f"**Upcoming bills:** {money(profile.get('upcoming_bills', 0)) if profile else 'n/a'}")
         st.write(f"**Runway:** {brief.cash_runway_days:.0f} days"
                  if brief.cash_runway_days else "**Runway:** n/a")
-        if data is not None and "sales" in data and len(data["sales"]):
+        if data is not None and "sales" in data and len(data["sales"]) and "inventory" in data:
             st.markdown("### True margin per product")
             fees = float(profile.get("fees_percent", 0.03)) if profile else 0.03
             ship = float(profile.get("shipping_cost_per_order", 4.5)) if profile else 4.5
@@ -1363,7 +1355,6 @@ with tab_cash:
                              "negative": m["negative_margin"]})
             st.dataframe(pd.DataFrame(rows))
 
-# ============================ Customers ============================
 with tab_customers:
     st.subheader("Customers")
     if data is None or "reviews" not in data or len(data["reviews"]) == 0:
@@ -1382,7 +1373,6 @@ with tab_customers:
         if rt["source_rows"]:
             st.dataframe(pd.DataFrame(rt["source_rows"]))
 
-# ============================ Market ============================
 with tab_market:
     st.subheader("Market")
     if data is None or "competitors" not in data or len(data["competitors"]) == 0:
@@ -1399,7 +1389,6 @@ with tab_market:
             else:
                 st.caption("No price gaps above threshold.")
 
-# ============================ What-if ============================
 with tab_whatif:
     st.subheader("What-if simulator (no LLM call)")
     st.caption("Recompute impact instantly with the deterministic tools.")
@@ -1425,7 +1414,6 @@ with tab_whatif:
             if extra_order > 0:
                 st.write(f"With +{extra_order} units: {dos['days_of_stock'] + extra_order / max(dos['daily_demand_last14'], 0.01):.1f} days of cover")
 
-# ============================ Export ============================
 with tab_export:
     st.subheader("Export")
     if brief is None:
