@@ -16,11 +16,19 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-import numpy as np
-import pandas as pd
-import plotly.express as px
-import plotly.graph_objects as go
-from pydantic import BaseModel, Field
+# Optional heavy imports (graceful degradation if a dependency is missing).
+# Install all at once with: pip install -r requirements.txt
+try:
+    import numpy as np
+    import pandas as pd
+    import plotly.express as px
+    import plotly.graph_objects as go
+    from pydantic import BaseModel, Field
+    _PANDAS_STACK_AVAILABLE = True
+except Exception as _e:  # pragma: no cover
+    np = pd = px = go = BaseModel = Field = None  # type: ignore
+    _PANDAS_STACK_AVAILABLE = False
+    _IMPORT_ERROR = str(_e)
 
 try:
     import streamlit as st
@@ -687,7 +695,7 @@ def _deterministic_brief(data: Dict[str, pd.DataFrame], profile: Dict[str, Any])
                                                   source_rows=ov["source_rows"],
                                                   formula="days_of_stock > 30 days")))
         actions.append(ActionItem(rank=len(actions) + 1, title=f"Promote/discount {p}",
-                                  plain_language=f"{p} has about {ov['days_of_stock']} days of cover \u2014 slow-moving overstock.",
+                                  plain_language=f"{p} has about {ov['days_of_stock']} days of cover — slow-moving overstock.",
                                   money_impact=impact, urgency="Watch",
                                   why=f"days_of_stock={ov['days_of_stock']} (> 30 days)",
                                   evidence=Evidence(module="inventory", source_rows=ov["source_rows"],
@@ -968,6 +976,15 @@ def make_sample_business() -> Tuple[Dict[str, pd.DataFrame], Dict[str, Any]]:
 # ---------------------------------------------------------------------------
 # Page config + CSS
 # ---------------------------------------------------------------------------
+if STREAMLIT_AVAILABLE and not _PANDAS_STACK_AVAILABLE:
+    st.error(
+        "BizPilot is missing required dependencies. "
+        "Please install them and restart:\n\n"
+        "    pip install -r requirements.txt\n\n"
+        f"Original import error: {_IMPORT_ERROR}"
+    )
+    st.stop()
+
 st.set_page_config(page_title="BizPilot", page_icon="📈", layout="wide")
 
 _CUSTOM_CSS = """
@@ -1037,7 +1054,7 @@ def file_hash(file_obj) -> str:
 # Sidebar
 # ---------------------------------------------------------------------------
 st.sidebar.title("📈 BizPilot")
-st.sidebar.caption("AI Chief of Staff \u2014 Know what to do today.")
+st.sidebar.caption("AI Chief of Staff — Know what to do today.")
 
 st.sidebar.subheader("Data upload")
 sales_file = st.sidebar.file_uploader("Sales (CSV/XLSX)", type=["csv", "xlsx"],
@@ -1090,24 +1107,24 @@ def build_bundle_from_uploads(files: Dict[str, Any], profile_dict: Dict[str, Any
 # Export helpers
 # ---------------------------------------------------------------------------
 def brief_to_markdown(brief: OwnerBrief) -> str:
-    lines = [f"# Owner Brief \u2014 {brief.business_name}",
+    lines = [f"# Owner Brief — {brief.business_name}",
              f"Generated: {brief.generated_at}", "",
              f"## Health: {brief.health_score.score}/100 {brief.health_score.band}", "",
              f"Money at risk: {money(brief.money_at_risk)}  |  Recoverable: {money(brief.money_recoverable)}  |  Runway: {brief.cash_runway_days} days  |  Stock-out risk items: {brief.items_at_stockout_risk}",
              "", "## Top 3 actions today"]
     for a in brief.top_actions:
-        lines.append(f"{a.rank}. **{a.title}** \u2014 {a.plain_language}")
+        lines.append(f"{a.rank}. **{a.title}** — {a.plain_language}")
         lines.append(f"   - Money impact: {money(a.money_impact)}  |  Urgency: {a.urgency}")
         lines.append(f"   - Why: {a.why}")
         lines.append(f"   - Next step: {a.owner_next_step}")
     lines.append("")
     lines.append("## Findings")
     for f in brief.findings:
-        lines.append(f"- [{f.module}] {f.title} ({f.severity}) \u2014 impact {money(f.money_impact)}")
+        lines.append(f"- [{f.module}] {f.title} ({f.severity}) — impact {money(f.money_impact)}")
     lines.append("")
     lines.append("## Review notes")
     for n in brief.review_notes:
-        lines.append(f"- {n.step}: {n.decision} \u2014 {n.reason}")
+        lines.append(f"- {n.step}: {n.decision} — {n.reason}")
     lines.append("")
     lines.append(f"_{brief.disclaimer}_")
     return "\n".join(lines)
@@ -1119,7 +1136,7 @@ def brief_to_pdf(brief: OwnerBrief, path: str = "/tmp/bizpilot_brief.pdf") -> st
     from reportlab.pdfgen import canvas
     c = canvas.Canvas(path, pagesize=A4)
     c.setFont("Helvetica-Bold", 16)
-    c.drawString(20 * mm, 270 * mm, f"Owner Brief \u2014 {brief.business_name}")
+    c.drawString(20 * mm, 270 * mm, f"Owner Brief — {brief.business_name}")
     c.setFont("Helvetica", 11)
     c.drawString(20 * mm, 255 * mm, f"Generated: {brief.generated_at}")
     y = 235 * mm
@@ -1128,7 +1145,7 @@ def brief_to_pdf(brief: OwnerBrief, path: str = "/tmp/bizpilot_brief.pdf") -> st
         c.drawString(20 * mm, y, line); y -= 7 * mm
     c.drawString(20 * mm, y, "Top actions:"); y -= 7 * mm
     for a in brief.top_actions:
-        c.drawString(20 * mm, y, f"{a.rank}. {a.title} \u2014 {a.plain_language} ({money(a.money_impact)})"); y -= 6 * mm
+        c.drawString(20 * mm, y, f"{a.rank}. {a.title} — {a.plain_language} ({money(a.money_impact)})"); y -= 6 * mm
     y -= 4 * mm
     c.drawString(20 * mm, y, brief.disclaimer)
     c.save()
@@ -1233,7 +1250,7 @@ with tab_overview:
                 f"{a.plain_language}<br>"
                 f"<i>Why:</i> {a.why} &nbsp;|&nbsp; <i>Next:</i> {a.owner_next_step}</div>",
                 unsafe_allow_html=True)
-            with st.expander("Why? \u2014 source evidence"):
+            with st.expander("Why? — source evidence"):
                 ev = a.evidence
                 st.write("**Formula:**", ev.formula or "n/a")
                 if ev.source_rows:
@@ -1243,7 +1260,7 @@ with tab_overview:
 
         st.markdown("### Review notes")
         for n in brief.review_notes:
-            st.write(f"\u2022 {n.step}: {n.decision} \u2014 {n.reason}")
+            st.write(f"• {n.step}: {n.decision} — {n.reason}")
 
         rd = st.session_state["run_details"]
         if rd:
@@ -1256,7 +1273,7 @@ with tab_overview:
 
 # ============================ Actions ============================
 with tab_actions:
-    st.subheader("Actions \u2014 all findings ranked by money impact")
+    st.subheader("Actions — all findings ranked by money impact")
     if brief is None:
         st.info("Run the analysis first.")
     else:
@@ -1276,7 +1293,7 @@ with tab_actions:
                     st.caption("No source rows.")
         st.markdown("### Review log (manager rejections)")
         for n in brief.review_notes:
-            st.write(f"\u2022 {n.step}: {n.decision} \u2014 {n.reason}")
+            st.write(f"• {n.step}: {n.decision} — {n.reason}")
 
 # ============================ Sales ============================
 with tab_sales:
@@ -1401,7 +1418,7 @@ with tab_whatif:
             new_price = cur_price * (1 + price_delta / 100)
             new_margin = new_price - m["unit_cost"] - (new_price * fees) - (ship / max(1, m["units_sold"] or 1))
             st.write(f"Current margin/unit: {money(base_margin)}")
-            st.write(f"New price: {money(new_price)} \u2192 New margin/unit: {money(new_margin)}")
+            st.write(f"New price: {money(new_price)} → New margin/unit: {money(new_margin)}")
             st.write(f"Impact of change: {money(new_margin - base_margin)}/unit")
             dos = days_of_stock(data["inventory"], data["sales"], prod)
             st.write(f"Days of stock: {dos['days_of_stock']}")
