@@ -48,6 +48,25 @@ try:
 except Exception:  # pragma: no cover - allows import outside Streamlit
     STREAMLIT_AVAILABLE = False
 
+# ---------------------------------------------------------------------------
+# Early dependency guard: stop before any module-level code uses np/pd/px/go
+# ---------------------------------------------------------------------------
+if not _PANDAS_STACK_AVAILABLE:
+    if STREAMLIT_AVAILABLE:
+        st.error(
+            "BizPilot is missing required dependencies. "
+            "Please install them and restart:\n\n"
+            "    pip install -r requirements.txt\n\n"
+            f"Original import error: {_IMPORT_ERROR}"
+        )
+        st.stop()
+    else:
+        raise SystemExit(
+            "BizPilot is missing required dependencies. "
+            "Install them and restart:\n    pip install -r requirements.txt\n"
+            f"Original import error: {_IMPORT_ERROR}"
+        )
+
 try:
     from crewai import Agent, Crew, LLM, Process, Task
     from crewai.tools import tool as crew_tool
@@ -977,15 +996,6 @@ def make_sample_business() -> Tuple[Dict[str, pd.DataFrame], Dict[str, Any]]:
 # ---------------------------------------------------------------------------
 # Page config + CSS
 # ---------------------------------------------------------------------------
-if STREAMLIT_AVAILABLE and not _PANDAS_STACK_AVAILABLE:
-    st.error(
-        "BizPilot is missing required dependencies. "
-        "Please install them and restart:\n\n"
-        "    pip install -r requirements.txt\n\n"
-        f"Original import error: {_IMPORT_ERROR}"
-    )
-    st.stop()
-
 st.set_page_config(page_title="BizPilot", page_icon="📈", layout="wide")
 
 _CUSTOM_CSS = """
