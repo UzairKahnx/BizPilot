@@ -1,7 +1,7 @@
-# BizPilot Test Data Samples
+# Chief Test Data Samples
 
 Agent performance checking scenarios. Each subfolder contains the input files
-accepted by the BizPilot Streamlit app:
+accepted by the Chief Streamlit app:
 
 | File | Required? |
 |---|---|
@@ -23,6 +23,6 @@ Scenarios:
 8. scenario_8_scale_50k_rows - 50k sales rows for scale test
 
 How to use:
-- Open http://localhost:8501 (BizPilot app)
+- Open http://localhost:8501 (Chief app)
 - Upload each file from a scenario folder + profile.csv
 - Click Run analysis and check the Owner Brief against the expected outcome in README.md

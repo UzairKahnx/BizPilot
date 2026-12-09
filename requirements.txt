@@ -1,4 +1,4 @@
-# BizPilot dependencies
+# Chief dependencies
 crewai==1.15.50
 crewai-tools==1.15.50
 pydantic

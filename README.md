@@ -1,12 +1,12 @@
-# BizPilot \u2014 AI Chief of Staff for Small Business
+# Chief \u2014 AI Chief of Staff for Small Business
 
-[![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/UzairKahnx/BizPilot/blob/master/BizPilot.ipynb)
+[![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/UzairKahnx/Chief/blob/master/Chief.ipynb)
 
-BizPilot reads a small business's sales, inventory, expenses, and customer reviews, then produces a one-page **Owner Brief**: a business health score, the top 3 actions for today, and the money impact of each.
+Chief reads a small business's sales, inventory, expenses, and customer reviews, then produces a one-page **Owner Brief**: a business health score, the top 3 actions for today, and the money impact of each.
 
 ## What it is
 
-**One notebook (`BizPilot.ipynb`) that builds, tests, and generates a local web app (`bizpilot_app.py`).** The app lets a user upload their own business data, processes all of it efficiently, and shows the results in a polished Streamlit dashboard.
+**One notebook (`Chief.ipynb`) that builds, tests, and generates a local web app (`chief_app.py`).** The app lets a user upload their own business data, processes all of it efficiently, and shows the results in a polished Streamlit dashboard.
 
 **Stack:** Python 3.11+, CrewAI (`Process.hierarchical`), pandas, Plotly, Streamlit
 
@@ -14,7 +14,7 @@ BizPilot reads a small business's sales, inventory, expenses, and customer revie
 
 ```mermaid
 flowchart TD
-    A[BizPilot.ipynb] -->|%%writefile| B[bizpilot_app.py]
+    A[Chief.ipynb] -->|%%writefile| B[chief_app.py]
     B -->|streamlit run| C[http://localhost:8501]
     A -->|imports| B
     B --> D[Upload + validate + run]
@@ -28,7 +28,7 @@ flowchart TD
 |---|---|
 | **Notebook** | The technical story: data generator, tools, agents, evaluation, ablation, cost report. Writes the app file and launches it. |
 | **App file** | The product: upload data, validate, run the crew, view the dashboard, export. |
-| **One source of truth** | Tools and crew code live in `bizpilot_app.py`. The notebook imports them, so the demo and the evaluation use identical logic. |
+| **One source of truth** | Tools and crew code live in `chief_app.py`. The notebook imports them, so the demo and the evaluation use identical logic. |
 
 ## How to run
 
@@ -39,12 +39,12 @@ python -m venv venv
 # Windows: venv\Scripts\activate
 source venv/bin/activate
 pip install jupyter
-jupyter notebook BizPilot.ipynb
+jupyter notebook Chief.ipynb
 ```
 
 1. Set your LLM API key as an environment variable or `.env` entry (never inside a cell): `GOOGLE_API_KEY` (Gemini) or `OPENAI_API_KEY`.
-2. Run all cells. The notebook writes `bizpilot_app.py` and `.streamlit/config.toml`, then launches the app.
-3. Or run the app yourself: `streamlit run bizpilot_app.py`
+2. Run all cells. The notebook writes `chief_app.py` and `.streamlit/config.toml`, then launches the app.
+3. Or run the app yourself: `streamlit run chief_app.py`
 4. Open `http://localhost:8501`, click **Use sample business**, then **Run analysis**.
 5. To test your own data: upload your files in the sidebar and run again.
 
@@ -68,12 +68,12 @@ Colab has no direct browser access to a Streamlit port, so the app needs a tunne
 
 ## Project plan
 
-Implemented per `Project_Plan/BizPilot_Notebook_and_Local_App_Guide.md` \u2014 the notebook and local-app specification (cells 0\u201312).
+Implemented per `Project_Plan/Chief_Notebook_and_Local_App_Guide.md` \u2014 the notebook and local-app specification (cells 0\u201312).
 
 ## Deliverables
 
-- `BizPilot.ipynb` \u2014 clean, fully executable notebook (validated with nbformat; all code cells execute)
-- Generated `bizpilot_app.py` and `.streamlit/config.toml`
+- `Chief.ipynb` \u2014 clean, fully executable notebook (validated with nbformat; all code cells execute)
+- Generated `chief_app.py` and `.streamlit/config.toml`
 - Synthetic sample dataset with planted anomalies + ground truth
 - Working hierarchical crew (Business Lead manager + five workers, 2+ tools each)
 - Local app: upload, validation, progress feed, dashboard, what-if, export

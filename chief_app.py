@@ -1,8 +1,8 @@
-"""BizPilot local app — AI Chief of Staff for small business.
+"""Chief local app — AI Chief of Staff for small business.
 
 One source of truth: schemas, validation, deterministic tools, CrewAI crew,
 and the Streamlit UI all live in this file. The notebook imports it for
-testing/evaluation and `streamlit run bizpilot_app.py` launches the dashboard.
+testing/evaluation and `streamlit run chief_app.py` launches the dashboard.
 """
 from __future__ import annotations
 
@@ -54,7 +54,7 @@ except Exception:  # pragma: no cover - allows import outside Streamlit
 if not _PANDAS_STACK_AVAILABLE:
     if STREAMLIT_AVAILABLE:
         st.error(
-            "BizPilot is missing required dependencies. "
+            "Chief is missing required dependencies. "
             "Please install them and restart:\n\n"
             "    pip install -r requirements.txt\n\n"
             f"Original import error: {_IMPORT_ERROR}"
@@ -62,7 +62,7 @@ if not _PANDAS_STACK_AVAILABLE:
         st.stop()
     else:
         raise SystemExit(
-            "BizPilot is missing required dependencies. "
+            "Chief is missing required dependencies. "
             "Install them and restart:\n    pip install -r requirements.txt\n"
             f"Original import error: {_IMPORT_ERROR}"
         )
@@ -385,7 +385,7 @@ def review_theme_counter(reviews: pd.DataFrame) -> Dict[str, Any]:
     }
     if reviews is None or len(reviews) == 0:
         return {"themes": {}, "total": 0, "source_rows": [], "formula": "keyword match"}
-    txt = reviews["text"].fillna("").str.lower()
+    txt = reviews["text"].astype(str).fillna("").str.lower()
     counts = {}
     matched_rows = []
     for theme, kws in themes.items():
@@ -850,9 +850,9 @@ def _deterministic_brief(data: Dict[str, pd.DataFrame], profile: Dict[str, Any])
 
 
 # ---------------------------------------------------------------------------
-# Crew assembly and run_bizpilot()
+# Crew assembly and run_chief()
 # ---------------------------------------------------------------------------
-def run_bizpilot(data: Dict[str, pd.DataFrame], profile: Dict[str, Any],
+def run_chief(data: Dict[str, pd.DataFrame], profile: Dict[str, Any],
                  progress_cb=None) -> OwnerBrief:
     """Run the full pipeline: validate -> crew (or deterministic) -> structured OwnerBrief."""
     if progress_cb:
@@ -996,7 +996,7 @@ def make_sample_business() -> Tuple[Dict[str, pd.DataFrame], Dict[str, Any]]:
 # ---------------------------------------------------------------------------
 # Page config + CSS
 # ---------------------------------------------------------------------------
-st.set_page_config(page_title="BizPilot", page_icon="📈", layout="wide")
+st.set_page_config(page_title="Chief", page_icon="📈", layout="wide")
 
 _CUSTOM_CSS = """
 <style>
@@ -1062,7 +1062,7 @@ def file_hash(file_obj) -> str:
 # ---------------------------------------------------------------------------
 # Sidebar
 # ---------------------------------------------------------------------------
-st.sidebar.title("📈 BizPilot")
+st.sidebar.title("📈 Chief")
 st.sidebar.caption("AI Chief of Staff — Know what to do today.")
 
 st.sidebar.subheader("Data upload")
@@ -1135,7 +1135,7 @@ def brief_to_markdown(brief: OwnerBrief) -> str:
     return "\n".join(lines)
 
 
-def brief_to_pdf(brief: OwnerBrief, path: str = "/tmp/bizpilot_brief.pdf") -> str:
+def brief_to_pdf(brief: OwnerBrief, path: str = "/tmp/chief_brief.pdf") -> str:
     from reportlab.lib.pagesizes import A4
     from reportlab.lib.units import mm
     from reportlab.pdfgen import canvas
@@ -1192,7 +1192,7 @@ if run_btn:
 
     if st.session_state["validation"] and all(r["status"] != "error"
                                               for r in st.session_state["validation"]):
-        with st.status("Running BizPilot...", expanded=True) as status:
+        with st.status("Running Chief...", expanded=True) as status:
             st.write("Validating data...")
             st.write("Specialists are analyzing...")
 
@@ -1201,7 +1201,7 @@ if run_btn:
 
             t0 = time.time()
             try:
-                brief = run_bizpilot(st.session_state["data"],
+                brief = run_chief(st.session_state["data"],
                                      st.session_state["profile"], progress_cb=_cb)
                 dt = time.time() - t0
                 st.session_state["brief"] = brief
@@ -1219,7 +1219,7 @@ if run_btn:
 # ---------------------------------------------------------------------------
 # Main header
 # ---------------------------------------------------------------------------
-st.title("BizPilot")
+st.title("Chief")
 st.caption("Automated analysis to support decisions; verify before acting.")
 
 brief = st.session_state["brief"]
@@ -1431,13 +1431,13 @@ with tab_export:
     else:
         md_text = brief_to_markdown(brief)
         st.download_button("Download Brief (Markdown)", data=md_text,
-                           file_name="bizpilot_brief.md", mime="text/markdown",
+                           file_name="chief_brief.md", mime="text/markdown",
                            key="exp_md")
         try:
             pdf_path = brief_to_pdf(brief)
             with open(pdf_path, "rb") as fh:
                 st.download_button("Download Brief (PDF)", data=fh.read(),
-                                   file_name="bizpilot_brief.pdf", mime="application/pdf",
+                                   file_name="chief_brief.pdf", mime="application/pdf",
                                    key="exp_pdf")
         except Exception as e:
             st.warning(f"PDF export unavailable: {e}")
@@ -1446,7 +1446,7 @@ with tab_export:
                  "money_impact": f.money_impact, "formula": f.evidence.formula}
                 for f in brief.findings]
         st.download_button("Download findings (CSV)", data=pd.DataFrame(rows).to_csv(index=False),
-                           file_name="bizpilot_findings.csv", mime="text/csv", key="exp_csv")
+                           file_name="chief_findings.csv", mime="text/csv", key="exp_csv")
 
 # ---------------------------------------------------------------------------
 # Validation / data quality panel (shown when available)
