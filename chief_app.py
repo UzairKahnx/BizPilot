@@ -1344,7 +1344,7 @@ with tab_cash:
         st.write(f"**Upcoming bills:** {money(profile.get('upcoming_bills', 0)) if profile else 'n/a'}")
         st.write(f"**Runway:** {brief.cash_runway_days:.0f} days"
                  if brief.cash_runway_days else "**Runway:** n/a")
-        if data is not None and "sales" in data and len(data["sales"]):
+        if data is not None and "sales" in data and len(data["sales"]) and "inventory" in data and len(data["inventory"]):
             st.markdown("### True margin per product")
             fees = float(profile.get("fees_percent", 0.03)) if profile else 0.03
             ship = float(profile.get("shipping_cost_per_order", 4.5)) if profile else 4.5
@@ -1383,7 +1383,7 @@ with tab_market:
         comp = data["competitors"]
         st.dataframe(comp)
         st.markdown("### Price gap vs competitors")
-        if data is not None and "sales" in data and len(data["sales"]):
+        if data is not None and "sales" in data and len(data["sales"]) and "inventory" in data and len(data["inventory"]):
             our_price_map = data["sales"].groupby("product")["unit_price"].first().to_dict()
             gaps = price_gap_check(comp, our_price_map)
             if gaps:
@@ -1395,8 +1395,8 @@ with tab_market:
 with tab_whatif:
     st.subheader("What-if simulator (no LLM call)")
     st.caption("Recompute impact instantly with the deterministic tools.")
-    if data is None or profile is None:
-        st.info("Load data and run analysis first.")
+    if data is None or profile is None or "inventory" not in data or len(data["inventory"]) == 0:
+        st.info("Load inventory data and run analysis first.")
     else:
         fees = float(profile.get("fees_percent", 0.03))
         ship = float(profile.get("shipping_cost_per_order", 4.5))
