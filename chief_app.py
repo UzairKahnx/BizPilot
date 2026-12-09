@@ -356,7 +356,7 @@ def review_theme_counter(reviews: pd.DataFrame) -> Dict[str, Any]:
     }
     if reviews is None or len(reviews) == 0:
         return {"themes": {}, "total": 0, "source_rows": [], "formula": "keyword match"}
-    txt = reviews["text"].fillna("").str.lower()
+    txt = reviews["text"].astype(str).fillna("").str.lower()
     counts = {}
     matched_rows = []
     for theme, kws in themes.items():
