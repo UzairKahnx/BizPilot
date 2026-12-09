@@ -189,21 +189,20 @@ def clean_columns(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def validate_file(df: pd.DataFrame, name: str, required: bool = True) -> Dict[str, Any]:
+    if df is None:
+        report = {"file": name, "required": required, "rows": 0,
+                  "columns": [], "status": "error" if required else "warning",
+                  "warnings": [], "errors": []}
+        if required:
+            report["errors"].append(f"Required file '{name}' is missing.")
+        else:
+            report["errors"].append(f"Optional file '{name}' is missing; module skipped.")
+        return report
     report = {
         "file": name, "required": required, "rows": int(len(df)),
         "columns": list(df.columns), "status": "ok",
         "warnings": [], "errors": [],
     }
-    if required and df is None:
-        report["status"] = "error"
-        report["errors"].append(f"Required file '{name}' is missing.")
-        return report
-    if df is None or len(df) == 0:
-        report["status"] = "warning" if not required else "error"
-        msg = (f"File '{name}' is empty." if required
-               else f"Optional file '{name}' is empty; module skipped.")
-        report["errors"].append(msg)
-        return report
     expect = REQUIRED_COLUMNS.get(name, [])
     missing = [c for c in expect if c not in df.columns]
     if missing:
